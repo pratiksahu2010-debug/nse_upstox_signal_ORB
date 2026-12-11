@@ -278,7 +278,10 @@ def send_batch(items: list) -> list:
         body = separator.join(item["text"] for item in group)
         keyboard = []
         for item in group:
-            keyboard.extend(_signal_keyboard(item)["inline_keyboard"])
+            if item.get("symbol"):
+                keyboard.extend(_signal_keyboard(item)["inline_keyboard"])
+            elif item.get("signal_id") is not None:
+                keyboard.append(_feedback_row(item["signal_id"]))
         payload = {"chat_id": TELEGRAM_CHAT_ID, "text": body, "parse_mode": "HTML",
                    "disable_web_page_preview": True, "disable_notification": False}
         if keyboard:
