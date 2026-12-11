@@ -1,0 +1,46 @@
+# Render Blueprint: one web service. Neon PostgreSQL is the persistent database.
+# Configure NEON_DATABASE_URL in the Render dashboard; do not provision ephemeral storage.
+services:
+  - type: web
+    name: nse-upstox-signal-bot
+    runtime: python
+    plan: free
+    buildCommand: pip install --disable-pip-version-check --prefer-binary -r requirements.txt
+    startCommand: gunicorn app.web:app --worker-class uvicorn_worker.UvicornWorker --workers 1 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
+    # Use liveness for Render deploy health; strict operational checks stay at /ready.
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: TZ
+        value: Asia/Kolkata
+      - key: NEON_DATABASE_URL
+        sync: false
+      - key: ANGEL_API_KEY
+        sync: false
+      - key: ANGEL_CLIENT_CODE
+        sync: false
+      - key: ANGEL_PIN
+        sync: false
+      - key: ANGEL_TOTP_SECRET
+        sync: false
+      - key: ANGEL_CLIENT_PUBLIC_IP
+        sync: false
+      - key: ANGELONE_STREAM_ENABLED
+        value: "1"
+      - key: ANGELONE_STREAM_REQUIRED
+        value: "1"
+      - key: ENABLE_MORNING
+        value: "0"
+      - key: ANGEL_ALLOW_HISTORICAL_MARKET_CALLS
+        value: "0"
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: KEEPALIVE
+        value: "1"
+      - key: REQUIRE_PERSISTENT_DB
+        value: "1"
