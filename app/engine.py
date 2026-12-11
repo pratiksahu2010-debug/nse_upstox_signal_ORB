@@ -25,6 +25,7 @@ from .indicators import add_indicators, compute_features
 from .options import (snapshot_metrics, validate_option_liquidity, stream_quote_snapshot,
                      initial_option_tracking, update_option_tracking)
 from .telegram import format_signal, send, send_batch
+from .signal_chart import render_signal_chart
 from .tracker import measure_excursions, measure_target_times, simulate
 from .universe import Universe, build_universe, pick_option, nearby_options
 
@@ -884,6 +885,7 @@ class Engine:
                     if ml.get("blocked"):
                         d["rejects"]["ml_gate"] += 1
                         return False
+                    sig.chart_data = ind.tail(60).copy()
                     cands.append(sig)
                     candidate_state.update({
                         "phase": "TRIGGERED",
@@ -982,6 +984,7 @@ class Engine:
                 if self.store.signaled_today("morning", sym, day):
                     d["rejects"]["morning_already_signalled_today"] += 1
                     continue
+                sig.chart_data = ind.tail(60).copy()
                 cands.append(sig)
                 d["rejects"]["morning_candidate_confirmed"] += 1
                 continue
@@ -1352,10 +1355,17 @@ class Engine:
                      sig.entry, sig.sl)
             dispatch_counts["telegram_attempted"] += 1
             if self.notify is send:
-                # Persist eligible alerts first, then batch delivery. Telegram limits
-                # a chat to roughly one message/second; individual sends can add
-                # over a minute to a high-signal scan.
-                delivery_queue.append((sid, message))
+                # Persist eligible alerts first. Chart alerts are delivered as one
+                # photo per signal so each image keeps its own caption and controls.
+                chart_png = None
+                try:
+                    chart_png = render_signal_chart(sig)
+                except Exception:
+                    log.exception("signal chart rendering failed for %s; retaining text alert", sig.symbol)
+                delivery_queue.append({
+                    "signal_id": sid, "text": message, "chart_png": chart_png,
+                    "symbol": sig.symbol, "is_index": bool(getattr(sig.info, "is_index", False)),
+                })
             else:
                 try:
                     result = self.notify(message)
@@ -1384,10 +1394,7 @@ class Engine:
                 batch_results = [False] * len(delivery_queue)
             else:
                 try:
-                    batch_results = send_batch([
-                        {"text": text, "signal_id": signal_id}
-                        for signal_id, text in delivery_queue
-                    ])
+                    batch_results = send_batch(delivery_queue)
                 except Exception:
                     log.exception("batched Telegram delivery failed")
                     batch_results = [False] * len(delivery_queue)
@@ -1397,7 +1404,8 @@ class Engine:
                 batch_results = list(batch_results[:len(delivery_queue)]) + [
                     False
                 ] * max(0, len(delivery_queue) - len(batch_results))
-            for (signal_id, _text), ok in zip(delivery_queue, batch_results):
+            for item, ok in zip(delivery_queue, batch_results):
+                signal_id = item["signal_id"]
                 try:
                     self.store.mark_notification(
                         signal_id, bool(ok),
