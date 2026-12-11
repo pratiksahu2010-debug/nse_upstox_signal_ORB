@@ -154,7 +154,7 @@ def _signal_keyboard(item: dict) -> dict:
     kind = "index" if item.get("is_index") else "stock"
     rows.append([{
         "text": f"Open Upstox Pro · search {symbol} ({kind})",
-        "url": "https://pro.upstox.com/",
+        "url": "https://pro.upstox.com/login",
     }])
     return {"inline_keyboard": rows}
 
@@ -258,7 +258,15 @@ def send_batch(items: list) -> list:
             if item.get("chart_png"):
                 results.append(_send_chart_item(item))
             else:
-                results.append(send(str(item.get("text") or ""), signal_id=item.get("signal_id")))
+                fallback = {
+                    "chat_id": TELEGRAM_CHAT_ID,
+                    "text": str(item.get("text") or ""),
+                    "parse_mode": "HTML",
+                    "disable_web_page_preview": True,
+                    "disable_notification": False,
+                    "reply_markup": _signal_keyboard(item),
+                }
+                results.append(_send_payload(fallback, signal_label=item.get("signal_id")))
         return results
     if DRY_RUN or not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
         for item in items:
@@ -268,7 +276,9 @@ def send_batch(items: list) -> list:
     separator = "\n\n────────────\n\n"
     for group in _batch_groups(items):
         body = separator.join(item["text"] for item in group)
-        keyboard = [_feedback_row(item["signal_id"]) for item in group if item.get("signal_id") is not None]
+        keyboard = []
+        for item in group:
+            keyboard.extend(_signal_keyboard(item)["inline_keyboard"])
         payload = {"chat_id": TELEGRAM_CHAT_ID, "text": body, "parse_mode": "HTML",
                    "disable_web_page_preview": True, "disable_notification": False}
         if keyboard:
