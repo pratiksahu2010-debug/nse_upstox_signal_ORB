@@ -62,6 +62,7 @@ UPSTOX_TOKEN_SOURCE = (
 )
 TELEGRAM_TOKEN = _env("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = _env("TELEGRAM_CHAT_ID", "")
+TELEGRAM_POLLING_ENABLED = _b("TELEGRAM_POLLING_ENABLED", "1")  # incoming getUpdates command polling; outgoing sendMessage remains enabled
 DATABASE_URL = _env("NEON_DATABASE_URL", _env("DATABASE_URL", ""))  # Neon PostgreSQL; DATABASE_URL remains a compatibility alias
 REQUIRE_PERSISTENT_DB = _b("REQUIRE_PERSISTENT_DB", "1")
 ADMIN_TOKEN = _env("ADMIN_TOKEN", "").strip()            # required for /force /stats /diag; fail closed
