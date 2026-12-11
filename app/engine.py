@@ -1355,9 +1355,8 @@ class Engine:
                      sig.entry, sig.sl)
             dispatch_counts["telegram_attempted"] += 1
             if self.notify is send:
-                # Persist eligible alerts first, then batch delivery. Telegram limits
-                # a chat to roughly one message/second; individual sends can add
-                # over a minute to a high-signal scan.
+                # Persist eligible alerts first. Chart alerts are delivered as one
+                # photo per signal so each image keeps its own caption and controls.
                 chart_png = None
                 try:
                     chart_png = render_signal_chart(sig)
