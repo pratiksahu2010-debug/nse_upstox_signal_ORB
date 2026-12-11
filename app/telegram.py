@@ -1,5 +1,6 @@
 """Telegram sender + alert formatter (HTML, every detail bold)."""
 import html
+import json
 import logging
 import threading
 import time
@@ -139,21 +140,139 @@ def _batch_groups(items, max_items: int = 8, max_chars: int = 3500):
     if current: groups.append(current)
     return groups
 
+def _signal_keyboard(item: dict) -> dict:
+    """Feedback controls plus a safe Upstox Pro entry point.
+
+    No supported public mobile deep-link for a selected instrument is documented,
+    so the button opens Pro and tells the user which symbol/index to search.
+    """
+    rows = []
+    signal_id = item.get("signal_id")
+    if signal_id is not None:
+        rows.append(_feedback_row(signal_id))
+    symbol = str(item.get("symbol") or "instrument").strip()[:24]
+    rows.append([{
+        "text": f"Open Upstox Pro · search {symbol}",
+        "url": "https://pro.upstox.com/",
+    }])
+    return {"inline_keyboard": rows}
+
+
+def _send_photo_serial(item: dict) -> bool:
+    """Send a PNG signal chart as a single Telegram photo message."""
+    photo = item.get("chart_png")
+    if not photo or DRY_RUN or not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
+        if DRY_RUN or not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
+            log.info("[telegram chart %s] symbol=%s bytes=%s",
+                     "dry-run" if DRY_RUN else "not configured",
+                     item.get("symbol"), len(photo or b""))
+        return bool(DRY_RUN)
+    caption = str(item.get("text") or "")
+    if len(caption) > 1024:
+        caption = "\\n".join(caption.splitlines()[:6])
+    payload = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "caption": caption,
+        "parse_mode": "HTML",
+        "reply_markup": json.dumps(_signal_keyboard(item), ensure_ascii=False),
+        "disable_notification": "false",
+    }
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto"
+    for attempt in range(4):
+        with _lock:
+            wait = 1.1 - (time.monotonic() - _last[0])
+            if wait > 0:
+                time.sleep(wait)
+            _last[0] = time.monotonic()
+        try:
+            response = requests.post(
+                url, data=payload,
+                files={"photo": ("signal.png", photo, "image/png")},
+                timeout=25,
+            )
+            if response.status_code == 200:
+                try:
+                    body = response.json()
+                except (ValueError, TypeError):
+                    log.error("telegram sendPhoto returned unreadable response")
+                    return False
+                if isinstance(body, dict) and body.get("ok") is True:
+                    message_id = (body.get("result") or {}).get("message_id")
+                    log.info("telegram chart delivered message_id=%s signal_id=%s",
+                             message_id, item.get("signal_id"))
+                    return True
+                log.error("telegram sendPhoto rejected (error_code=%s)",
+                          body.get("error_code") if isinstance(body, dict) else None)
+                return False
+            if response.status_code == 429:
+                try:
+                    body = response.json()
+                    retry_after = float((body.get("parameters") or {}).get("retry_after", 3))
+                except (ValueError, TypeError, AttributeError):
+                    retry_after = 3.0
+                time.sleep(max(1.0, min(30.0, retry_after)) + 0.5)
+                continue
+            if response.status_code in (400, 401, 403, 404):
+                log.error("telegram sendPhoto returned HTTP %s", response.status_code)
+                return False
+            if response.status_code in (408, 425) or 500 <= response.status_code <= 599:
+                if attempt < 3:
+                    time.sleep(min(8.0, 1.0 * (2 ** attempt)))
+                continue
+            log.error("telegram sendPhoto returned HTTP %s", response.status_code)
+            return False
+        except requests.RequestException as exc:
+            log.error("telegram sendPhoto failed (%s)", type(exc).__name__)
+            if attempt < 3:
+                time.sleep(2 * (attempt + 1))
+    return False
+
+
+def _send_chart_item(item: dict) -> bool:
+    # Serialize chart uploads with text sends to preserve Telegram chat pacing.
+    with _delivery_lock:
+        sent = _send_photo_serial(item)
+    if sent:
+        return True
+    # A chart upload must never suppress the signal itself.
+    fallback = {
+        "chat_id": TELEGRAM_CHAT_ID,
+        "text": str(item.get("text") or ""),
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+        "disable_notification": False,
+        "reply_markup": _signal_keyboard(item),
+    }
+    return _send_payload(fallback, signal_label=item.get("signal_id"))
+
+
 def send_batch(items: list) -> list:
-    """Send alerts in groups; return an individual delivery result per signal."""
+    """Send each chart with its signal caption; retain text fallback and batch legacy alerts."""
     items = list(items or [])
-    if not items: return []
+    if not items:
+        return []
+    if any(item.get("chart_png") for item in items):
+        results = []
+        for item in items:
+            if item.get("chart_png"):
+                results.append(_send_chart_item(item))
+            else:
+                results.append(send(str(item.get("text") or ""), signal_id=item.get("signal_id")))
+        return results
     if DRY_RUN or not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
         for item in items:
             log.info("[telegram %s]\n%s", "dry-run" if DRY_RUN else "not configured", item.get("text", ""))
         return [bool(DRY_RUN)] * len(items)
-    results = []; separator = "\n\n────────────\n\n"
+    results = []
+    separator = "\n\n────────────\n\n"
     for group in _batch_groups(items):
         body = separator.join(item["text"] for item in group)
         keyboard = [_feedback_row(item["signal_id"]) for item in group if item.get("signal_id") is not None]
         payload = {"chat_id": TELEGRAM_CHAT_ID, "text": body, "parse_mode": "HTML",
                    "disable_web_page_preview": True, "disable_notification": False}
-        if keyboard: payload["reply_markup"] = {"inline_keyboard": keyboard}
+        if keyboard:
+            payload["reply_markup"] = {"inline_keyboard": keyboard}
         label = ",".join(str(item.get("signal_id")) for item in group if item.get("signal_id") is not None)
-        ok = _send_payload(payload, signal_label=label); results.extend([ok] * len(group))
+        ok = _send_payload(payload, signal_label=label)
+        results.extend([ok] * len(group))
     return results
