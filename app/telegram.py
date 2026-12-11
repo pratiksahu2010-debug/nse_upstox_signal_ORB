@@ -155,7 +155,7 @@ def _with_upstox_search_hint(item: dict) -> str:
         return text
     kind = "index" if item.get("is_index") else "stock"
     hint = f"🔎 <b>Search in Upstox app:</b> {html.escape(symbol)} ({kind})"
-    return f"{text}\\n{hint}"
+    return f"{text}\n{hint}"
 
 
 def _send_photo_serial(item: dict) -> bool:
