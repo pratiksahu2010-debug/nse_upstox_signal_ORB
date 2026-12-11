@@ -10,6 +10,6 @@ Each Telegram chart photo includes:
 
 If chart rendering or Telegram photo delivery fails, the normal text signal is sent instead. This keeps chart generation optional to signal delivery and does not alter entry rules, option selection, scanning or order execution.
 
-## Upstox shortcut limitation
+## Upstox symbol search
 
-The inline button opens the official Upstox Pro web entry point and names the exact symbol/index to search. Upstox's public documentation currently does not specify a supported mobile deep-link URL for opening an arbitrary selected instrument in the purple app. The implementation deliberately avoids inventing an app URI or query parameter. A verified Upstox deep-link can replace this generic entry point later without changing chart generation.
+The chart caption (and text fallback) explicitly tells the user which underlying symbol to search in the purple Upstox app, for example **Search in Upstox app: RELIANCE (stock)** or **Search in Upstox app: NIFTY (index)**. No Pro Web login link or unsupported mobile deep-link is included. The existing Good/Bad/Late/Fake/Skip feedback controls remain.
