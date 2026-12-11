@@ -151,8 +151,9 @@ def _signal_keyboard(item: dict) -> dict:
     if signal_id is not None:
         rows.append(_feedback_row(signal_id))
     symbol = str(item.get("symbol") or "instrument").strip()[:24]
+    kind = "index" if item.get("is_index") else "stock"
     rows.append([{
-        "text": f"Open Upstox Pro · search {symbol}",
+        "text": f"Open Upstox Pro · search {symbol} ({kind})",
         "url": "https://pro.upstox.com/",
     }])
     return {"inline_keyboard": rows}
@@ -169,7 +170,7 @@ def _send_photo_serial(item: dict) -> bool:
         return bool(DRY_RUN)
     caption = str(item.get("text") or "")
     if len(caption) > 1024:
-        caption = "\\n".join(caption.splitlines()[:6])
+        caption = "\n".join(caption.splitlines()[:6])
     payload = {
         "chat_id": TELEGRAM_CHAT_ID,
         "caption": caption,
