@@ -141,22 +141,21 @@ def _batch_groups(items, max_items: int = 8, max_chars: int = 3500):
     return groups
 
 def _signal_keyboard(item: dict) -> dict:
-    """Feedback controls plus a safe Upstox Pro entry point.
-
-    No supported public mobile deep-link for a selected instrument is documented,
-    so the button opens Pro and tells the user which symbol/index to search.
-    """
-    rows = []
+    """Keep the existing feedback controls; symbol-search guidance is in the caption."""
     signal_id = item.get("signal_id")
-    if signal_id is not None:
-        rows.append(_feedback_row(signal_id))
-    symbol = str(item.get("symbol") or "instrument").strip()[:24]
-    kind = "index" if item.get("is_index") else "stock"
-    rows.append([{
-        "text": f"Open Upstox Pro · search {symbol} ({kind})",
-        "url": "https://pro.upstox.com/login",
-    }])
+    rows = [_feedback_row(signal_id)] if signal_id is not None else []
     return {"inline_keyboard": rows}
+
+
+def _with_upstox_search_hint(item: dict) -> str:
+    """Tell the user exactly which underlying symbol to search in the purple app."""
+    text = str(item.get("text") or "")
+    symbol = str(item.get("symbol") or "").strip()
+    if not symbol:
+        return text
+    kind = "index" if item.get("is_index") else "stock"
+    hint = f"🔎 <b>Search in Upstox app:</b> {html.escape(symbol)} ({kind})"
+    return f"{text}\\n{hint}"
 
 
 def _send_photo_serial(item: dict) -> bool:
@@ -168,7 +167,7 @@ def _send_photo_serial(item: dict) -> bool:
                      "dry-run" if DRY_RUN else "not configured",
                      item.get("symbol"), len(photo or b""))
         return bool(DRY_RUN)
-    caption = str(item.get("text") or "")
+    caption = _with_upstox_search_hint(item)
     if len(caption) > 1024:
         caption = "\n".join(caption.splitlines()[:6])
     payload = {
@@ -238,7 +237,7 @@ def _send_chart_item(item: dict) -> bool:
     # A chart upload must never suppress the signal itself.
     fallback = {
         "chat_id": TELEGRAM_CHAT_ID,
-        "text": str(item.get("text") or ""),
+        "text": _with_upstox_search_hint(item),
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
         "disable_notification": False,
